@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "mcwf_teams",
+  "version": "${version}",
+  "name": "MCWF Teams",
+  "description": "Team Beacons for FTB Teams: a team spawns at its beacon, and loses members when a nuke destroys it.",
+  "authors": [],
+  "license": "All Rights Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "mcwf.teams.McwfTeams"
+    ],
+    "client": [
+      "mcwf.teams.McwfTeamsClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*",
+    "ftbteams": "*",
+    "ftblibrary": "*"
+  },
+  "mixins": [
+    "mcwf_teams.mixins.json",
+    "mcwf_teams.ftbcompat.mixins.json"
+  ],
+  "recommends": {
+    "hbm": "*"
+  }
+}

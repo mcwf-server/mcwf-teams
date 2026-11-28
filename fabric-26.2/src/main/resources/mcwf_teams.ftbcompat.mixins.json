@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "mcwf.teams.mixin.ftbcompat",
+  "plugin": "mcwf.teams.compat.ftb.FtbCompatPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "FtbCommonCarrierMixin"
+  ],
+  "client": [
+    "FtbClientCarrierMixin",
+    "FtbClientInterfaceCarrierMixin"
+  ]
+}

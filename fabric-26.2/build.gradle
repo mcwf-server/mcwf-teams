@@ -1,0 +1,74 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' // version pinned in the root build.gradle
+}
+
+group = 'mcwf'
+version = rootProject.version
+base.archivesName = 'mcwf-teams-fabric-26.2'
+
+// Minecraft 26.x is unobfuscated: Loom uses Mojang names and does NOT remap
+// (plain implementation/compileOnly + jar — no modImplementation/remapJar). 26.x requires Java 25.
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+java.withSourcesJar()
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+repositories {
+    maven {
+        name = 'FTB'
+        url = uri('https://maven.ftb.dev/releases')
+        content { includeGroup 'dev.ftb.mods' }
+    }
+}
+
+loom {
+    // Client-only code lives in src/client; Loom fails the build if src/main references client classes.
+    splitEnvironmentSourceSets()
+
+    mods {
+        mcwf_teams {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+// Gametests (Fabric gametest API), code in src/gametest:
+//   server: ./gradlew :fabric-26.2:runGameTest        rules end to end with mock players
+//   client: ./gradlew :fabric-26.2:runClientGameTest  a scripted real client (dedicated + singleplayer), real HBM nukes;
+//           screenshots in build/run/clientGameTest/screenshots. Use `test-client` (devenv.nix) to run it on a hidden
+//           Xvfb display, muted, so no window appears.
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "mcwf_teams_gametest"
+        enableGameTests = true
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // FTB Teams API (+ FTB Library). The -fabric jars already bundle the common code, so non-transitive
+    // (also keeps their older fabric-api/loader pins off our classpath).
+    implementation("dev.ftb.mods:ftb-teams-fabric:${project.ftb_teams_version}") { transitive = false }
+    implementation("dev.ftb.mods:ftb-library-fabric:${project.ftb_library_version}") { transitive = false }
+
+    // Optional mods for dev runs only (never bundled): drop jars into fabric-26.2/compat-mods/.
+    localRuntime fileTree(dir: 'compat-mods', include: '*.jar')
+}
+
+processResources {
+    def version = project.version
+    inputs.property 'version', version
+    filesMatching('fabric.mod.json') {
+        expand 'version': version
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "mcwf_teams_gametest",
+  "version": "1.0.0",
+  "name": "MCWF Teams gametests",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "mcwf.teams.gametest.TeamBeaconGameTest"
+    ],
+    "fabric-client-gametest": [
+      "mcwf.teams.gametest.TeamBeaconClientGameTest"
+    ]
+  },
+  "depends": {
+    "mcwf_teams": "*",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "mcwf_teams:block/team_beacon" }
+  }
+}
