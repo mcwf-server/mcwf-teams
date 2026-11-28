@@ -22,6 +22,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -74,14 +75,28 @@ public final class TeamBeaconCommand {
     }
 
     private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> teamArg() {
-        return Commands.argument("team", StringArgumentType.word()).suggests((ctx, builder) ->
+        // greedyString: FTB short names contain '#' ("gremlins#14aaf677"), which word() rejects.
+        return Commands.argument("team", StringArgumentType.greedyString()).suggests((ctx, builder) ->
                 SharedSuggestionProvider.suggest(BeaconRules.partyTeams().stream().map(Team::getShortName), builder));
     }
 
     private static Team team(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         if (!BeaconRules.ftbReady()) throw NOT_READY.create();
-        String name = StringArgumentType.getString(ctx, "team");
-        return FTBTeamsAPI.api().getManager().getTeamByName(name).filter(Team::isPartyTeam).orElseThrow(() -> NO_TEAM.create(name));
+        String name = StringArgumentType.getString(ctx, "team").trim();
+        return resolveTeam(name).orElseThrow(() -> NO_TEAM.create(name));
+    }
+
+    /**
+     * A party team by FTB short name ("gremlins#14aaf677"), by UUID, or by display name ("gremlins", case-insensitive,
+     * only when exactly one party has that name).
+     */
+    public static Optional<PartyTeam> resolveTeam(String name) {
+        List<PartyTeam> parties = BeaconRules.partyTeams();
+        for (PartyTeam t : parties) {
+            if (t.getShortName().equalsIgnoreCase(name) || t.getId().toString().equalsIgnoreCase(name)) return Optional.of(t);
+        }
+        List<PartyTeam> byName = parties.stream().filter(t -> t.getName().getString().equalsIgnoreCase(name)).toList();
+        return byName.size() == 1 ? Optional.of(byName.getFirst()) : Optional.empty();
     }
 
     private static BeaconData data() throws CommandSyntaxException {

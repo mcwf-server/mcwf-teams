@@ -370,6 +370,7 @@ public final class BeaconRules {
     private static void warnIfActive(MinecraftServer server, UUID teamId) {
         BeaconData data = data();
         if (data == null || !data.isActive() || team(teamId).filter(Team::isPartyTeam).isEmpty()) return;
+        if (intactBeacon(server, teamId).isPresent()) return; // only warn teams that really have no beacon
         broadcast(server, Component.literal("⚠ Warning: ").withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
                 .append(teamName(teamId))
                 .append(Component.literal(" has no Team Beacon! Its members will become independent when they die.")

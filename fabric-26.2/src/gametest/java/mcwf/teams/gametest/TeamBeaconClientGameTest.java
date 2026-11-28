@@ -48,9 +48,14 @@ import java.util.UUID;
 public class TeamBeaconClientGameTest implements FabricClientGameTest {
     private static final Logger LOG = LoggerFactory.getLogger("mcwf-teams-gametest");
     private static final int SLOT_UNASSIGN = 50;
+    /** System chat the client received (filled on the client thread, read on the test thread). */
+    private static final java.util.List<String> CHAT = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @Override
     public void runTest(ClientGameTestContext ctx) {
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            if (!overlay) CHAT.add(message.getString());
+        });
         try {
             try (TestDedicatedServerContext server = ctx.worldBuilder().createServer();
                  TestDedicatedServerConnection connection = server.connect()) {
@@ -138,8 +143,12 @@ public class TeamBeaconClientGameTest implements FabricClientGameTest {
             step(label, "owner menu");
         }
 
-        // ---- 5. Activate. A real bed click must not move the spawn.
+        // ---- 5. Activate. alpha has a beacon, so no "has no Team Beacon" warning. A real bed click must not move the spawn.
+        CHAT.clear();
         server.runCommand("teambeacon activate");
+        ctx.waitTicks(5);
+        check(CHAT.stream().anyMatch(m -> m.contains("Team Beacons are now ACTIVE")), "activation message missing; chat: " + CHAT);
+        check(CHAT.stream().noneMatch(m -> m.contains("has no Team Beacon")), "false beaconless warning on activate; chat: " + CHAT);
         server.runCommand("gamemode survival " + name);
         server.runCommand("give " + name + " minecraft:red_bed");
         ctx.waitTicks(5);

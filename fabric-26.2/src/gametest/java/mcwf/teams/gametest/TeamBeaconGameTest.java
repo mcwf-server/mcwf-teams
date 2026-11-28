@@ -8,6 +8,7 @@ import dev.ftb.mods.ftbteams.api.TeamManager;
 import dev.ftb.mods.ftbteams.data.PartyTeam;
 import mcwf.teams.BeaconRules;
 import mcwf.teams.ModContent;
+import mcwf.teams.command.TeamBeaconCommand;
 import mcwf.teams.data.BeaconData;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.fabricmc.loader.api.FabricLoader;
@@ -23,6 +24,7 @@ import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Objects;
 
 /** End-to-end run of the Team Beacon rules: placement, spawning, indestructibility, nukes, death, locking. */
@@ -110,6 +112,25 @@ public class TeamBeaconGameTest {
                     "force-add should put alice in bravo");
             h.assertTrue(!data.isLocked(alice.getUUID()), "force-add should lift the lock");
             step("admin force-add unlocks");
+
+            // /teambeacon <remove|destroy> <team> must accept the '#' short names its own tab-completion suggests,
+            // and the plain display name.
+            var source = level.getServer().createCommandSourceStack();
+            for (String arg : List.of(bravo.getShortName(), "bravo", "BRAVO", bravo.getId().toString())) {
+                var parse = level.getServer().getCommands().getDispatcher().parse("teambeacon destroy " + arg, source);
+                h.assertTrue(parse.getReader().getRemainingLength() == 0 && parse.getExceptions().isEmpty(),
+                        "'/teambeacon destroy " + arg + "' should parse");
+                // FTB team data outlives the test world, so earlier runs leave other parties named "bravo": a bare
+                // display name must then be refused as ambiguous rather than picking one.
+                boolean byDisplayName = arg.equalsIgnoreCase("bravo");
+                boolean unique = BeaconRules.partyTeams().stream().filter(t -> t.getName().getString().equalsIgnoreCase("bravo")).count() == 1;
+                var resolved = TeamBeaconCommand.resolveTeam(arg);
+                h.assertTrue(byDisplayName && !unique
+                                ? resolved.isEmpty()
+                                : resolved.map(t -> t.getId().equals(bravo.getId())).orElse(false),
+                        "'" + arg + "' resolved to " + resolved.map(Team::getShortName).orElse("nothing"));
+            }
+            step("team argument accepts short name, display name, uuid");
 
             h.succeed();
         } catch (CommandSyntaxException ex) {
