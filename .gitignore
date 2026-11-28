@@ -1,0 +1,19 @@
+build/
+out/
+bin/
+.gradle/
+run/
+runs/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+*.log
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+.direnv/
+# Optional third-party mods for dev runs only; not redistributed
+fabric-26.2/compat-mods/
