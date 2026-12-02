@@ -4,6 +4,7 @@ import dev.ftb.mods.ftblibrary.icon.Color4I;
 import dev.ftb.mods.ftbteams.api.FTBTeamsAPI;
 import dev.ftb.mods.ftbteams.api.Team;
 import mcwf.teams.BeaconRules;
+import mcwf.teams.McwfConfig;
 import mcwf.teams.ModContent;
 import mcwf.teams.block.TeamBeaconBlockEntity;
 import mcwf.teams.data.BeaconData;
@@ -31,6 +32,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -179,19 +181,48 @@ public class TeamBeaconClientGameTest implements FabricClientGameTest {
         server.runCommand("gamemode creative " + name);
         teleport(ctx, server, name, beacon.offset(-60, 10, 0), beacon);
         if (FabricLoader.getInstance().isModLoaded("hbm")) {
-            // Real HBM mini-nuke (blast radius 20): below the threshold, beacon survives.
+            // Real HBM high-yield mini-nuke (the biggest: spawns an MK5 blast of radius 35, 6 blocks off): below the
+            // default threshold, beacon survives. Proper nukes only. Pin the shipped default: an old
+            // config/mcwf_teams.json in the run dir would otherwise override it.
+            float threshold = new McwfConfig().nukeMinRadius;
+            server.runOnServer(s -> McwfConfig.get().nukeMinRadius = threshold);
             server.runOnServer(s -> hbm(s, "com.hbm.explosion.ExplosionNukeSmall", beacon, null));
-            ctx.waitTicks(60);
-            check(assignedTo(server, beacon, teamId), "a mini-nuke must not destroy the beacon");
+            ctx.waitTicks(20);
+            server.waitFor(s -> !mk5Running(s), 1200);
+            ctx.waitTicks(20);
+            check(assignedTo(server, beacon, teamId), "a high-yield mini-nuke must not destroy the beacon");
             ctx.takeScreenshot("mcwf-beacon-" + label + "-05-after-mini-nuke");
             step(label, "real mini-nuke: survived");
 
-            // Real HBM full nuke (MK5, radius 40).
+            // The MK5 scenarios below use radius 40 to keep the blasts quick, which is under the default threshold
+            // (proper nukes are 100+), so lower it for them.
+            server.runOnServer(s -> McwfConfig.get().nukeMinRadius = 40.0F);
+
+            // Real HBM full nuke (MK5, radius 40) 25 blocks from a beacon in a 2-thick crying-obsidian shell. Judged after
+            // the blast: the inner shell holds, so the beacon must survive.
+            server.runOnServer(s -> shell(s, beacon, 2, Blocks.CRYING_OBSIDIAN));
+            server.runOnServer(s -> hbm(s, "com.hbm.entity.logic.EntityNukeExplosionMK5", beacon.offset(25, 0, 0), 40));
+            server.waitFor(s -> !mk5Running(s), 1200);
+            ctx.waitTicks(20);
+            check(assignedTo(server, beacon, teamId), "a beacon shielded from the MK5 blast must survive");
+            // The blast may eat the outer layer; what matters is that a protecting block between it and the beacon
+            // still stands once HBM's explosion entity is gone (so the beacon wasn't judged before the blast ended).
+            var inner = server.computeOnServer(s -> level(s).getBlockState(beacon.east()));
+            check(!inner.isAir() && !inner.liquid() && !inner.canBeReplaced(),
+                    "the inner shell facing the blast should still stand after the blast finished, found " + inner);
+            LOG.info("[GAMETEST-BEACON-CLIENT] inner shell after blast: {}, outer: {}", inner,
+                    server.computeOnServer(s -> level(s).getBlockState(beacon.east(2))));
+            ctx.takeScreenshot("mcwf-beacon-" + label + "-05b-shielded-nuke");
+            server.runOnServer(s -> shell(s, beacon, 2, Blocks.AIR));
+            step(label, "real MK5 nuke: shielded beacon survived");
+
+            // Real HBM full nuke (MK5, radius 40), right at the beacon.
             server.runOnServer(s -> hbm(s, "com.hbm.entity.logic.EntityNukeExplosionMK5", beacon, 40));
             server.waitFor(s -> BeaconData.get().beacon(teamId).isEmpty(), 1200);
             ctx.waitTicks(40);
             ctx.takeScreenshot("mcwf-beacon-" + label + "-06-after-nuke");
             step(label, "real MK5 nuke: destroyed");
+            server.runOnServer(s -> McwfConfig.get().nukeMinRadius = threshold);
         } else {
             LOG.warn("[GAMETEST-BEACON-CLIENT] HBM not loaded; destroying via /teambeacon destroy instead");
             server.runCommand("teambeacon destroy alpha");
@@ -239,14 +270,28 @@ public class TeamBeaconClientGameTest implements FabricClientGameTest {
         Class<?> c = Class.forName(cls);
         if (mk5Radius == null) {
             Class<?> params = Class.forName("com.hbm.explosion.ExplosionNukeSmall$MukeParams");
-            Object medium = c.getField("PARAMS_MEDIUM").get(null);
+            Object high = c.getField("PARAMS_HIGH").get(null);
             c.getMethod("explode", net.minecraft.world.level.Level.class, double.class, double.class, double.class, params)
-                    .invoke(null, level, x + 6, y, z, medium);
+                    .invoke(null, level, x + 6, y, z, high);
         } else {
             Entity nuke = (Entity) c.getMethod("statFac", net.minecraft.world.level.Level.class, int.class, double.class, double.class, double.class)
                     .invoke(null, level, mk5Radius, x, y, z);
             level.addFreshEntity(nuke);
         }
+    }
+
+    /** Fills the cube of the given thickness around the beacon (not the beacon itself) with a block. */
+    private static void shell(MinecraftServer s, BlockPos beacon, int thickness, net.minecraft.world.level.block.Block block) {
+        BlockPos.betweenClosed(beacon.offset(-thickness, -thickness, -thickness), beacon.offset(thickness, thickness, thickness)).forEach(p -> {
+            if (!p.equals(beacon)) level(s).setBlockAndUpdate(p, block.defaultBlockState());
+        });
+    }
+
+    private static boolean mk5Running(MinecraftServer s) {
+        for (Entity e : level(s).getAllEntities()) {
+            if (e.getClass().getName().equals("com.hbm.entity.logic.EntityNukeExplosionMK5")) return true;
+        }
+        return false;
     }
 
     private static boolean assignedTo(TestServerContext server, BlockPos pos, UUID teamId) {

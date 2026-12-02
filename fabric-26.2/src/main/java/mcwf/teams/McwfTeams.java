@@ -37,7 +37,11 @@ public final class McwfTeams implements ModInitializer {
                 FTBTeamsAPI.api().addPartyCreationValidator(BeaconRules::validatePartyCreation);
             }
         });
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> BeaconData.unload());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            BeaconRules.clearPendingNukes();
+            BeaconData.unload();
+        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(BeaconRules::tickPendingNukes);
 
         // Unmineable: cancels breaking for everyone, creative included. Admins use /teambeacon remove.
         PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> !state.is(ModContent.TEAM_BEACON));

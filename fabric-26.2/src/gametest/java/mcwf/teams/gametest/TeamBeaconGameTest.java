@@ -7,6 +7,7 @@ import dev.ftb.mods.ftbteams.api.Team;
 import dev.ftb.mods.ftbteams.api.TeamManager;
 import dev.ftb.mods.ftbteams.data.PartyTeam;
 import mcwf.teams.BeaconRules;
+import mcwf.teams.McwfConfig;
 import mcwf.teams.ModContent;
 import mcwf.teams.command.TeamBeaconCommand;
 import mcwf.teams.data.BeaconData;
@@ -76,10 +77,36 @@ public class TeamBeaconGameTest {
             h.assertTrue(data.beacon(alpha.getId()).isPresent(), "vanilla explosion must not destroy the beacon");
             step("survives vanilla explosion");
 
-            // Mini-nuke radius: survives. Full nuke radius: destroyed.
-            nuke(level, pos, 15.0F);
+            // Shielded: a nuke whose rays die in a crying-obsidian shell must leave the beacon standing (radius 25,
+            // 5 blocks away: 15 energy per ray, ~30 to get through crying obsidian that far out). A blast that size is
+            // below the default threshold, so lower it just for this physics check. Blasts stay inside the test
+            // structure: its barrier walls are blast-proof and would shield everything.
+            // The shipped default, not whatever an old config/mcwf_teams.json in the run dir says; restored to it below.
+            float threshold = new McwfConfig().nukeMinRadius;
+            McwfConfig.get().nukeMinRadius = 25.0F;
+            try {
+                BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1)).forEach(p -> {
+                    if (!p.equals(pos)) level.setBlockAndUpdate(p, net.minecraft.world.level.block.Blocks.CRYING_OBSIDIAN.defaultBlockState());
+                });
+                nuke(level, pos, 25.0F, 5);
+                h.assertBlockPresent(ModContent.TEAM_BEACON, rel);
+                h.assertTrue(data.beacon(alpha.getId()).isPresent(), "a beacon shielded from the blast must survive");
+                BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1)).forEach(p -> {
+                    if (!p.equals(pos)) level.setBlockAndUpdate(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+                });
+            } finally {
+                McwfConfig.get().nukeMinRadius = threshold;
+            }
+            step("shielded beacon survives a full nuke");
+
+            // Default threshold, unshielded. Mini-nukes (HBM's biggest, the high-yield Fat Man round, is 35): survive.
+            // Smallest proper nuke (nuclear charge / missile, 100): destroys.
+            nuke(level, pos, 15.0F, 5);
             h.assertBlockPresent(ModContent.TEAM_BEACON, rel);
-            nuke(level, pos, 100.0F);
+            nuke(level, pos, 35.0F, 5);
+            h.assertBlockPresent(ModContent.TEAM_BEACON, rel);
+            h.assertTrue(data.beacon(alpha.getId()).isPresent(), "a high-yield mini-nuke must not destroy the beacon");
+            nuke(level, pos, 100.0F, 5);
             h.assertTrue(!level.getBlockState(pos).is(ModContent.TEAM_BEACON), "full nuke should destroy the beacon");
             h.assertTrue(data.beacon(alpha.getId()).isEmpty(), "destroyed beacon's record should be gone");
             step("nukes: mini survives, full destroys");
@@ -146,8 +173,8 @@ public class TeamBeaconGameTest {
     }
 
     /** Fires HBM's real NukeDetonations hook when HBM is present, else calls our handler directly. */
-    private static void nuke(ServerLevel level, BlockPos pos, float radius) {
-        double x = pos.getX() + 10, z = pos.getZ() + 0.5;
+    private static void nuke(ServerLevel level, BlockPos pos, float radius, int blocksAway) {
+        double x = pos.getX() + 0.5 + blocksAway, z = pos.getZ() + 0.5;
         if (FabricLoader.getInstance().isModLoaded("hbm")) {
             try {
                 Class.forName("com.hbm.api.explosion.NukeDetonations")
@@ -158,6 +185,6 @@ public class TeamBeaconGameTest {
                 throw new IllegalStateException(ex);
             }
         }
-        BeaconRules.onNukeDetonated(level, x, z, radius);
+        BeaconRules.onNukeDetonated(level, x, z, radius, null);
     }
 }

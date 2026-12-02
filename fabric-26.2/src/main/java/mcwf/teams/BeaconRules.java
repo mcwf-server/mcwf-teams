@@ -18,13 +18,17 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -209,16 +213,75 @@ public final class BeaconRules {
     }
 
     /** HBM {@code NukeDetonations} hook: (x, z) is the blast centre, radius its blast radius. */
-    public static void onNukeDetonated(ServerLevel level, double x, double z, float radius) {
+    /** A full nuke whose blast is still carving (HBM's MK5 entity is alive); beacons are judged once it finishes. */
+    private record PendingNuke(ResourceKey<Level> dimension, Vec3 origin, float radius, UUID blastEntity, long deadline) {
+    }
+
+    private static final List<PendingNuke> PENDING_NUKES = new ArrayList<>();
+    /** Judge anyway if an explosion entity outlives this (game ticks): 30 minutes. */
+    private static final long NUKE_TIMEOUT_TICKS = 20L * 60 * 30;
+
+    /**
+     * A full nuke destroys every beacon its blast actually reaches. With HBM's MK5 explosion entity (every real full
+     * nuke), that's judged after the blast has finished carving: the beacon falls if the blast cleared a path to it,
+     * and survives if the blocks protecting it are still standing. Without an entity, the reach is predicted with
+     * HBM's ray model instead (see {@link mcwf.teams.compat.NukeShielding}).
+     *
+     * @param blast the HBM explosion entity, or null
+     */
+    public static void onNukeDetonated(ServerLevel level, double x, double z, float radius, @Nullable Entity blast) {
+        if (data() == null || radius < McwfConfig.get().nukeMinRadius) return;
+        if (blast != null) {
+            PENDING_NUKES.add(new PendingNuke(level.dimension(), blast.position(), radius, blast.getUUID(),
+                    level.getGameTime() + NUKE_TIMEOUT_TICKS));
+            McwfTeams.LOGGER.info("Nuke (radius {}) at {}: Team Beacons will be judged when the blast finishes", radius, blast.position());
+            return;
+        }
+        resolveNuke(level, x, Double.NaN, z, radius, false);
+    }
+
+    /** Server tick: judge beacons for nukes whose blast has finished. */
+    public static void tickPendingNukes(MinecraftServer server) {
+        if (PENDING_NUKES.isEmpty()) return;
+        for (PendingNuke nuke : List.copyOf(PENDING_NUKES)) {
+            ServerLevel level = server.getLevel(nuke.dimension());
+            if (level == null) {
+                PENDING_NUKES.remove(nuke);
+                continue;
+            }
+            Entity blast = level.getEntity(nuke.blastEntity());
+            if (blast != null && !blast.isRemoved() && level.getGameTime() < nuke.deadline()) continue;
+            PENDING_NUKES.remove(nuke);
+            McwfTeams.LOGGER.info("Nuke blast at {} finished after {} ticks ({}); judging Team Beacons", nuke.origin(),
+                    level.getGameTime() - (nuke.deadline() - NUKE_TIMEOUT_TICKS),
+                    blast == null ? "explosion entity gone" : blast.isRemoved() ? "explosion entity removed" : "timed out");
+            resolveNuke(level, nuke.origin().x, nuke.origin().y, nuke.origin().z, nuke.radius(), true);
+        }
+    }
+
+    public static void clearPendingNukes() {
+        PENDING_NUKES.clear();
+    }
+
+    /**
+     * @param y          blast height, or NaN if unknown (then the blast is taken as level with each beacon)
+     * @param afterBlast true: the blast has finished, so look for a cleared path; false: predict with HBM's ray model
+     */
+    private static void resolveNuke(ServerLevel level, double x, double y, double z, float radius, boolean afterBlast) {
         BeaconData data = data();
-        McwfConfig cfg = McwfConfig.get();
-        if (data == null || radius < cfg.nukeMinRadius) return;
-        double reach = radius * cfg.nukeRadiusScale;
+        if (data == null) return;
+        double reach = radius * McwfConfig.get().nukeRadiusScale;
         for (Map.Entry<UUID, BeaconLocation> e : List.copyOf(data.beacons().entrySet())) {
             BeaconLocation loc = e.getValue();
             if (!loc.dimension().equals(level.dimension())) continue;
-            double dx = loc.pos().getX() + 0.5 - x, dz = loc.pos().getZ() + 0.5 - z;
-            if (dx * dx + dz * dz <= reach * reach) {
+            Vec3 origin = new Vec3(x, Double.isNaN(y) ? loc.pos().getY() + 0.5 : y, z);
+            var result = afterBlast
+                    ? mcwf.teams.compat.NukeShielding.clearedPath(level, origin, loc.pos(), reach)
+                    : mcwf.teams.compat.NukeShielding.reaches(level, origin, loc.pos(), reach, 2.0 * reach);
+            boolean hit = result.reached();
+            McwfTeams.LOGGER.info("Nuke (radius {}) at {} vs {}'s beacon at {}: {} ({})", radius, origin, teamName(e.getKey()).getString(),
+                    loc.describe(), hit ? "destroyed" : "survives", result.detail());
+            if (hit) {
                 destroyed(level.getServer(), e.getKey(), Component.literal("was obliterated by a nuclear detonation"));
                 removeBlock(level, loc.pos());
             }

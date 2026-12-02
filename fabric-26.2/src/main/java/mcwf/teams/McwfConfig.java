@@ -11,10 +11,11 @@ import java.nio.file.Path;
 /** {@code config/mcwf_teams.json}. Written with defaults on first launch. */
 public final class McwfConfig {
     /**
-     * Smallest HBM detonation blast radius that can destroy a Team Beacon. HBM mini-nukes report 10–20; full nukes
-     * (the MK5 nuclear explosion and up) report more, so the default excludes mini-nukes.
+     * Smallest HBM detonation blast radius that can destroy a Team Beacon. Proper nukes only: HBM's mini-nukes top out
+     * at 35 (the high-yield Fat Man round and the micro missile, which spawn a small MK5 blast); the smallest proper
+     * nuke is 100 (nuclear charge, nuclear missile, nuclear artillery shell). 75 sits between them.
      */
-    public float nukeMinRadius = 25.0F;
+    public float nukeMinRadius = 75.0F;
 
     /** Beacons within (blast radius × this) blocks horizontally of a qualifying detonation are destroyed. */
     public float nukeRadiusScale = 1.0F;
